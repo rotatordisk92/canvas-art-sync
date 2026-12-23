@@ -102,7 +102,10 @@ def healthz():
 def home():
     s = store.settings()
     if not s.get("onboarded"):
-        return redirect(url_for("welcome") if not s["tv_ip"] else url_for("tv_page"))
+        # resume the guide at the first step not finished yet
+        if not s["tv_ip"]:
+            return redirect(url_for("welcome"))
+        return redirect(url_for("photos") if s.get("tv_tested") else url_for("tv_page"))
     st = store.state()
     recent = sorted(([k, v] for k, v in st["sent"].items() if not v.get("skipped")), key=lambda kv: kv[1].get("at", ""), reverse=True)[:12]
     return render_template("home.html", s=s, st=st, sum=summary(s), recent=recent, log=list(sync.LOG)[-60:],

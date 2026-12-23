@@ -155,6 +155,70 @@ class TV:
                 return root, None, None
             time.sleep(0.7)
 
+    # ---- the Art Mode menu: two rows that follow the remote's focus --------------------
+    ROWS = {1: "top_category", 2: "second_category"}
+
+    @staticmethod
+    def _box(n):
+        return tuple(map(int, re.findall(r"\d+", n.get("bounds", "")))) or (0, 0, 0, 0)
+
+    @staticmethod
+    def _inside(a, b):
+        return a[0] >= b[0] and a[1] >= b[1] and a[2] <= b[2] and a[3] <= b[3]
+
+    def _row(self, root, n):
+        """-> (row box, [(label, focused, selected)] left to right, focus box) or None if not shown."""
+        row = next((x for x in root.iter("node") if x.get("resource-id", "").endswith("/" + self.ROWS[n])), None)
+        if row is None:
+            return None
+        focus = next((x for x in root.iter("node") if x.get("focused") == "true"), None)
+        fbox = self._box(focus) if focus is not None else None
+        items = []
+        for t in row.iter("node"):
+            if t.get("text"):
+                b = self._box(t)
+                items.append((t.get("text").strip(), bool(fbox and self._inside(b, fbox)), t.get("selected") == "true"))
+        items.sort(key=lambda it: 0)  # uiautomator lists them left to right already
+        return self._box(row), items, fbox
+
+    def _goto(self, n, label):
+        """Make `label` the chosen item of menu row n (1 = tabs, 2 = sub-categories)."""
+        woke = 0
+        for _ in range(14):
+            root = self.ui()
+            got = self._row(root, n)
+            if got is None:   # the menu hides after ~10 idle seconds: wake it again
+                if woke >= 2:
+                    raise TVError("the Art Mode menu keeps closing")
+                woke += 1
+                self.key("DPAD_CENTER"); time.sleep(1.5); continue
+            rbox, items, fbox = got
+            names = [it[0] for it in items]
+            want = next((i for i, x in enumerate(names) if x.startswith(label)), None)
+            if want is None:
+                raise TVError(f"'{label}' is not in the Art Mode menu ({', '.join(names)})")
+            in_row = bool(fbox and self._inside(fbox, rbox))
+            cur = next((i for i, it in enumerate(items) if it[1]), None) if in_row else None
+            if n == 1:
+                # Tabs follow the focus. With the focus in this row, the focused tab is the open one
+                # (the 'selected' flag is stale then); with the focus elsewhere, 'selected' is right.
+                if not in_row:
+                    sel = next((i for i, it in enumerate(items) if it[2]), None)
+                    if sel == want:
+                        return
+                    self.key("DPAD_UP"); time.sleep(0.6); continue
+                if cur == want:
+                    return
+            else:
+                if in_row and cur == want:
+                    return
+                if not in_row:
+                    self.key("DPAD_UP" if fbox and fbox[1] > rbox[3] else "DPAD_DOWN"); time.sleep(0.6); continue
+            self.key("DPAD_RIGHT" if want > (cur or 0) else "DPAD_LEFT")
+            self.log(f"menu: {names[cur] if cur is not None else '?'} → {label}")
+            time.sleep(0.8)
+        raise TVError(f"could not move to '{label}' in the Art Mode menu")
+
     def tap(self, xy, what):
         self.shell(f"input tap {xy[0]} {xy[1]}")
         self.log(f"tapped {what}")
@@ -182,16 +246,10 @@ class TV:
                     if i is None:
                         raise TVError("Art Mode menu did not appear (is the TV's language English?)")
                 if not self.find(root, rid="add_photo"):
-                    if not self.find(root, text="My Photos"):   # another tab is open: move to Photo Collections
-                        self.key("DPAD_UP")
-                        for k in ("RIGHT", "LEFT", "LEFT"):
-                            self.key("DPAD_" + k)
-                            root, i, _ = self.wait_for({"text": "My Photos"}, timeout=2)
-                            if i is not None:
-                                break
-                        else:
-                            raise TVError("could not reach Photo Collections → My Photos")
-                    self.tap(self.find(root, text="My Photos"), "My Photos")
+                    # Both menu rows follow the remote's focus, and the TV remembers the last choice,
+                    # so read where we are and step there, confirming every press.
+                    self._goto(1, "Photo Collections")
+                    self._goto(2, "My Photos")
                     root, i, _ = self.wait_for({"rid": "add_photo"})
                     if i is None:
                         raise TVError("the + (add photos) button was not found")
