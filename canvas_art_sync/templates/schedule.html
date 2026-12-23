@@ -12,7 +12,7 @@
   <label class="choice"><input type="radio" name="schedule" value="interval" {{ 'checked' if s.schedule == 'interval' }}>
     Every <input name="every_hours" type="number" min="1" max="168" value="{{ s.every_hours }}" class="num"> hours</label>
   <label class="choice"><input type="radio" name="schedule" value="manual" {{ 'checked' if s.schedule == 'manual' }}>
-    <span>Only when I click <b>Send now</b> on the home page</span></label>
+    <span>Only when I click <b>Sync now</b> on the home page</span></label>
   <details><summary>More options</summary>
     <label><input type="checkbox" name="allow_when_lit" {{ 'checked' if s.allow_when_lit }}>
       Don't wait for a dark screen: also send while the art is visible</label>

@@ -21,12 +21,15 @@ on the TV.
   If the TV is off or in use, it retries every 15 minutes for 4 hours. *Sync now* runs whenever
   Art Mode is on screen (the upload screen shows for ~15 s).
 - **Remembers what it sent:** each photo is uploaded once.
+- **Removes too:** delete a photo on the page, untick an album, or let a photo drop out of your newest N,
+  and it is taken off the TV at the next sync (switch this off under *Keeping the TV in step*). Only
+  photos this app sent are ever removed.
 - **Shows what went wrong:** when a step on the TV fails, it saves a screenshot and the screen layout (Home → Technical details). Please attach them to bug reports.
 
 Limits (honest list):
 - Tested on one Hisense CanvasTV (Google TV / Android 12, Art Mode `com.vt.arttv.artmode`
   1.08.01) with its **language set to English** (it finds buttons by their labels).
-- Photos go to **Photo Collections → My Photos**. It only adds: delete photos on the TV (Edit).
+- Photos go to **Photo Collections → My Photos**.
 - It drives the TV's menus. A firmware update that changes them can break it; please open an issue.
 
 ## Run it
@@ -72,5 +75,14 @@ else can start that server, so the app opens the dialog (menu tabs by D-pad, but
 step confirmed with `uiautomator`), reads the address from `logcat`, then uses the page's own
 protocol: `POST start` (fileCount), `POST upload` (one JPEG in field `data`, answer `success.`),
 `GET end`, `GET exit`. The TV's state comes from `dumpsys power/display/activity`.
+
+**Deleting** goes through Art Mode's own screen (My Photos → grid → Edit → Delete → OK on a tile, which
+deletes at once). The TV gives tiles no names, so the app recognises a photo by how its thumbnail looks
+(a small fingerprint stored when it was sent, compared after normalising brightness, since tiles are
+dimmed in Delete mode). Safety checks: "Delete" is chosen only after the screenshot shows it
+highlighted (never "Delete All"); the tile is checked again while focused, right before OK, and must be
+clearly the best match by a wide margin, otherwise nothing is deleted; one photo per Delete-mode visit;
+afterwards the TV's log must name the file this app uploaded it as (`cas-<id>.jpg`), and if a look-alike
+was hit instead, that one is sent again.
 
 Not affiliated with Hisense. MIT licensed.

@@ -226,6 +226,148 @@ class TV:
     def key(self, name):
         self.shell(f"input keyevent KEYCODE_{name}")
 
+    # ---- deleting one photo from My Photos ----------------------------------------------
+    # Art Mode deletes through its own screen only: My Photos → full grid → Edit → Delete, then OK
+    # on a tile deletes it at once (no question). Every risky press is checked on the screen first.
+    def _screen(self):
+        import io
+        from PIL import Image
+        png = self.adb("exec-out", "screencap -p", timeout=30, binary=True)
+        return Image.open(io.BytesIO(png)).convert("RGB")
+
+    def _focused(self, root):
+        n = next((x for x in root.iter("node") if x.get("focused") == "true"), None)
+        return (n.get("resource-id", ""), self._box(n)) if n is not None else ("", None)
+
+    def _tiles(self, root):
+        return [self._box(n) for n in root.iter("node") if n.get("resource-id", "").endswith("/image_view")]
+
+    def _open_grid(self):
+        root = self.ui()
+        if self.find(root, rid="picture_gridview"):
+            return
+        if self.find(root, rid="phone_input_title"):
+            self.key("BACK"); time.sleep(1.5); root = self.ui()
+        if not (self.find(root, text="Photo Collections") or self.find(root, rid="add_photo")):
+            self.key("DPAD_CENTER")
+            _, i, _ = self.wait_for({"rid": "add_photo"}, {"text": "Photo Collections"})
+            if i is None:
+                raise TVError("Art Mode menu did not appear")
+        root = self.ui()
+        if not self.find(root, rid="add_photo"):
+            self._goto(1, "Photo Collections")
+            self._goto(2, "My Photos")
+        for _ in range(4):                        # down from the menu rows into the strip, then the grid
+            root = self.ui()
+            if self.find(root, rid="picture_gridview"):
+                return
+            if self._row(root, 1) is None and not self.find(root, rid="picture_lineview"):
+                self.key("DPAD_CENTER"); time.sleep(1.5); continue   # the menu hid meanwhile
+            self.key("DPAD_DOWN"); time.sleep(1)
+        raise TVError("could not open the My Photos grid")
+
+    def _enter_delete_mode(self):
+        for _ in range(8):                        # focus the Edit button: Up to the title row, then Right
+            root = self.ui()
+            rid, box = self._focused(root)
+            if rid.endswith("/cl_spinner_root"):
+                break
+            self.key("DPAD_RIGHT" if box and box[1] < 200 else "DPAD_UP"); time.sleep(0.7)
+        else:
+            raise TVError("could not reach the Edit button")
+        self.shell("logcat -c")
+        self.key("DPAD_CENTER"); time.sleep(1.2)
+        root = self.ui()
+        rows = {n.get("text"): self._box(n) for n in root.iter("node") if n.get("resource-id", "").endswith("/item_spinner_text")}
+        if "Delete" not in rows or "Delete All" not in rows:
+            self.key("BACK")
+            raise TVError(f"the Edit list looks different than expected ({', '.join(rows)})")
+        img = self._screen().convert("L")
+
+        def bright(b):   # the empty right end of a row: highlighted rows are light
+            from PIL import ImageStat
+            return ImageStat.Stat(img.crop((b[2] - 60, b[1] + 8, b[2] - 8, b[3] - 8))).mean[0]
+        if not bright(rows["Delete"]) > bright(rows["Delete All"]) + 60:
+            self.key("BACK")
+            raise TVError("could not confirm that 'Delete' (not 'Delete All') is highlighted; nothing was chosen")
+        self.key("DPAD_CENTER"); time.sleep(1.2)
+        if "onSpinnerItemSelected text:Delete action:btn_delete" not in self.shell("logcat -d -s PictureBrowserView"):
+            self.key("BACK")
+            raise TVError("the TV did not switch to Delete mode")
+
+    def _delete_matching(self, fp):
+        """In Delete mode: find the tile that looks like fp, focus it, check it once more, press OK.
+        -> the TV's path of the deleted file, or None if no tile looks like it."""
+        from .images import MARGIN, SAME, TWIN, distance, fingerprint
+        last_focus, stuck = None, 0
+        for _ in range(80):
+            root = self.ui()
+            img = self._screen()
+            tiles = self._tiles(root)
+            _, fbox = self._focused(root)
+            scores = sorted((distance(fp, fingerprint(img.crop((b[0] + 4, b[1] + 4, b[2] - 4, b[3] - 4)))), b) for b in tiles)
+            if scores and scores[0][0] <= SAME:
+                best, box = scores[0]
+                if len(scores) > 1:
+                    nxt = scores[1][0]
+                    twins = best <= TWIN and nxt <= TWIN
+                    if not twins and (nxt < best + MARGIN or nxt < 2 * best):
+                        raise TVError(f"two photos on the TV look too alike to be sure ({best:.2f} vs {nxt:.2f}); nothing was deleted")
+                if fbox and abs((fbox[0] + fbox[2]) - (box[0] + box[2])) < 40 and abs((fbox[1] + fbox[3]) - (box[1] + box[3])) < 40:
+                    # the focused tile itself is the match (checked on this very screenshot): delete it
+                    self.log(f"the focused tile matches ({best:.2f}; next best {scores[1][0] if len(scores) > 1 else '-'}): deleting it")
+                    self.shell("logcat -c")
+                    self.key("DPAD_CENTER"); time.sleep(2)
+                    m = re.findall(r"delete --file:(\S+) --result:true", self.shell("logcat -d -s PictureBrowserView"))
+                    if not m:
+                        raise TVError("the TV did not confirm the delete")
+                    return m[-1]
+                cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+                fx, fy = ((fbox[0] + fbox[2]) / 2, (fbox[1] + fbox[3]) / 2) if fbox else (0, 0)
+                self.key("DPAD_DOWN" if cy - fy > 60 else "DPAD_UP" if fy - cy > 60 else "DPAD_RIGHT" if cx > fx else "DPAD_LEFT")
+                time.sleep(0.7)
+                continue
+            if scores and scores[0][0] < SAME + MARGIN:
+                raise TVError(f"a photo on the TV looks similar but not the same ({scores[0][0]:.2f}); nothing was deleted")
+            # not on this screen: move down a row (the grid scrolls); the end = focus stops moving
+            stuck = stuck + 1 if fbox == last_focus else 0
+            if stuck >= 2:
+                return None
+            last_focus = fbox
+            self.key("DPAD_DOWN"); time.sleep(0.8)
+        raise TVError("gave up looking for the photo")
+
+    def _leave_menu(self):
+        """Back out of Delete mode / the grid / the menu, without the 'exit Art Mode?' question."""
+        for _ in range(4):
+            root = self.ui()
+            if self.find(root, text="Do you want to exit"):
+                xy = self.find(root, text="No")
+                if xy:
+                    self.tap(xy, "No")
+                continue
+            if not (self.find(root, rid="picture_gridview") or self._row(root, 1) or self.find(root, rid="item_spinner_text")):
+                return
+            self.key("BACK"); time.sleep(1.2)
+
+    def delete_photo(self, fp, what="photo"):
+        """Delete the photo that looks like fp from Art Mode's My Photos.
+        -> the TV's path of the deleted file, or None if it is not on the TV (any more)."""
+        st = self.state()
+        if st["mode"] not in ("art_dark", "art_showing"):
+            raise TVError(f"Art Mode is not on screen (state: {st['mode']})")
+        try:
+            self._open_grid()
+            self._enter_delete_mode()
+            path = self._delete_matching(fp)
+            self.log(f"deleted {what} from the TV ({os.path.basename(path)})" if path else f"{what} is not on the TV")
+            return path
+        except TVError as e:
+            where = self.snapshot(f"deleting {what}: {e}")
+            raise TVError(f"{e} (what the TV showed is saved in {where})" if where else str(e)) from None
+        finally:
+            self._leave_menu()
+
     # ---- the upload dialog --------------------------------------------------------------
     def open_upload(self):
         """Open Art Mode's 'Upload from mobile' dialog; -> base URL like http://IP:19637/123456/.
@@ -270,6 +412,8 @@ class TV:
         self.shell("logcat -c")
         root = self.ui()
         if self.find(root, rid="phone_input_title"):          # a dialog left open: its code is unknown
+            self.key("BACK"); time.sleep(1.5); root = self.ui()
+        if self.find(root, rid="picture_gridview"):           # the full-screen photo grid: Back closes the menu
             self.key("BACK"); time.sleep(1.5); root = self.ui()
         if not self.find(root, text="Upload from mob"):
             if not self.find(root, rid="add_photo"):

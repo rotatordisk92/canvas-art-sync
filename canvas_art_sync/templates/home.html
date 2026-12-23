@@ -7,19 +7,22 @@
     <h2><span class="spin"></span> Sending photos to your TV…</h2>
   {% elif sum.error %}
     <h2>⚠️ Couldn't check your photos</h2><p class="hint">{{ sum.error }}</p>
+  {% elif sum.todo == 0 and sum.remove %}
+    <h2>{{ sum.remove }} photo{{ 's' if sum.remove != 1 }} to remove from the TV</h2>
+    <p class="hint">{{ 'When you click Sync now' if s.schedule == 'manual' else 'Done ' ~ (st.next_run|when) }}.</p>
   {% elif sum.chosen == 0 %}
     <h2>No photos chosen yet</h2><p><a class="button" href="{{ url_for('photos') }}">Choose photos</a></p>
   {% elif sum.todo == 0 %}
-    <h2>✅ All {{ sum.on_tv }} of your photos are on the TV</h2>
-    <p class="hint">New ones are sent {{ 'when you click Send now' if s.schedule == 'manual' else st.next_run|when }}.</p>
+    <h2>✅ All {{ sum.on_tv }} of your photos have been sent to the TV</h2>
+    <p class="hint">New ones are sent {{ 'when you click Sync now' if s.schedule == 'manual' else st.next_run|when }}.</p>
   {% else %}
     <h2>{{ sum.todo }} new photo{{ 's' if sum.todo != 1 }} waiting</h2>
-    <p class="hint">{% if s.schedule == 'manual' %}{{ 'It goes' if sum.todo == 1 else 'They go' }} when you click Send now.
+    <p class="hint">{% if s.schedule == 'manual' %}{{ 'It goes' if sum.todo == 1 else 'They go' }} when you click Sync now.
       {% else %}{{ 'It goes' if sum.todo == 1 else 'They go' }} {{ st.next_run|when }}{{ ', while the screen is dark' if not s.allow_when_lit }}{% if sum.todo > sum.next_batch %} ({{ sum.next_batch }} at a time){% endif %}.{% endif %}</p>
   {% endif %}
   {% if not running %}
   <form method="post" action="{{ url_for('send_now') }}" class="row">
-    <button id="sendbtn" {{ 'disabled' if sum.todo == 0 }}>Send now</button>
+    <button id="sendbtn" {{ 'disabled' if sum.todo == 0 and not sum.remove }}>Sync now</button>
     <span class="hint" id="sendhint">Your TV needs to be showing Art Mode. You'll see its upload screen for a moment.</span>
   </form>
   {% endif %}
@@ -65,7 +68,7 @@ fetch("{{ url_for('api_tv') }}").then(r => r.json()).then(t => {
   const b = document.getElementById("sendbtn");
   if (b && !["art_showing", "art_dark"].includes(t.mode)) {
     b.disabled = true;
-    document.getElementById("sendhint").textContent = "Send now works when your TV is showing Art Mode.";
+    document.getElementById("sendhint").textContent = "Sync now works when your TV is showing Art Mode.";
   }
 });
 </script>
