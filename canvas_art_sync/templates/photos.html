@@ -50,7 +50,7 @@
   <div class="thumbs">{% for x in library %}
     <figure><img src="{{ url_for('thumb_file', name=x.rel) }}" loading="lazy" alt="">
       <figcaption><span class="tag {{ 'on' if x.sent_at }}">{{ ('Sent ' ~ (x.sent_at|when)) if x.sent_at else ('Skipped (tall)' if x.skipped else 'Not sent yet') }}</span>
-      <form method="post" onsubmit="return confirm({{ ('Delete this photo from this app and from your TV?' if x.sent_at else 'Delete this photo from this app?')|tojson }})">
+      <form method="post" onsubmit="return confirm({{ ('Delete this photo from this app? It stays on your TV; delete it there if you want it gone.' if x.sent_at else 'Delete this photo from this app?')|tojson }})">
         <input type="hidden" name="action" value="remove"><input type="hidden" name="name" value="{{ x.rel }}">
         <button class="link">Delete</button></form></figcaption></figure>
   {% endfor %}</div>
@@ -68,18 +68,9 @@
   </form>
 </section>
 
-<section class="card">
-  <h2>Keeping the TV in step</h2>
-  <form method="post"><input type="hidden" name="action" value="keep_in_step">
-    <label><input type="checkbox" name="remove_unchosen" onchange="this.form.submit()" {{ 'checked' if s.remove_unchosen }}>
-      When a photo is no longer chosen here, remove it from the TV too</label></form>
-  <p class="hint">For example when you untick an album, a photo drops out of your newest {{ s.latest_n }}, or you delete it above.
-    Only photos this app sent are ever removed; photos you added on the TV yourself are left alone.</p>
-</section>
-
 <section class="summary">
   {% if sum.error %}<p>⚠️ Couldn't count your photos: {{ sum.error }}</p>
-  {% else %}<p>{% if sum.chosen == 0 %}No photos chosen yet{% else %}<b>{{ sum.chosen }}</b> photo{{ 's' if sum.chosen != 1 }} chosen · <b>{{ sum.on_tv }}</b> sent to your TV · <b>{{ sum.todo }}</b> still to send{% if sum.skipped %} · {{ sum.skipped }} tall ones skipped{% endif %}{% endif %}{% if sum.remove %} · <b>{{ sum.remove }}</b> to remove from the TV at the next sync{% endif %}</p>{% endif %}
+  {% else %}<p>{% if sum.chosen == 0 %}No photos chosen yet{% else %}<b>{{ sum.chosen }}</b> photo{{ 's' if sum.chosen != 1 }} chosen · <b>{{ sum.on_tv }}</b> sent to your TV · <b>{{ sum.todo }}</b> still to send{% if sum.skipped %} · {{ sum.skipped }} tall ones skipped{% endif %}{% endif %}</p>{% endif %}
   {% if not onboarded %}<a class="button big" href="{{ url_for('schedule') }}">Next: pick a time →</a>{% endif %}
 </section>
 

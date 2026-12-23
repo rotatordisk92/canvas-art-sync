@@ -70,38 +70,6 @@ def tv_name(key):
     return "cas-" + hashlib.sha1(key.encode()).hexdigest()[:16] + ".jpg"
 
 
-def legacy_tv_name(name):          # photos sent by 0.1/0.2 kept their own name
-    return os.path.splitext(name)[0][:60] + ".jpg"
-
-
-def fp_from_source(key, s, im=None):
-    """Fingerprint of a sent photo that has none stored, from its source (if it still exists)."""
-    try:
-        if key.startswith("immich:") and s["immich_url"] and s["immich_key"]:
-            raw = (im or Immich(s["immich_url"], s["immich_key"])).original(key[7:])
-        else:
-            raw = next((open(x["path"], "rb").read() for x in library_files() if _file_key(x["path"]) == key), None)
-        jpg = images.prepare(raw, portrait="fit") if raw else None
-        return images.fingerprint(jpg) if jpg else None
-    except Exception:
-        return None
-
-
-def queue_removal(key, name, fp=None, why="removed"):
-    store.update_state(lambda st: st.setdefault("remove", {}).__setitem__(key, {"name": name, "fp": fp, "why": why}))
-
-
-def removals(s, want_keys):
-    """Photos to take off the TV: removed by hand, plus (if set) sent photos that are no longer chosen."""
-    st = store.state()
-    out = dict(st.get("remove", {}))
-    if s.get("remove_unchosen") and want_keys is not None:
-        for k, v in st["sent"].items():
-            if k not in want_keys and k not in out and not v.get("skipped"):
-                out[k] = {"name": v.get("name", "?"), "fp": None, "why": "no longer chosen"}
-    return out
-
-
 def run(manual=False):
     """-> 'done' | 'nothing' | 'skipped' | 'failed' (also stored as last_run)."""
     if not _running.acquire(blocking=False):
@@ -113,11 +81,10 @@ def run(manual=False):
         s = store.settings()
         if not s["tv_ip"]:
             raise TVError("no TV set up yet")
-        want = wanted(s)                       # raises if Immich can't be read: then nothing is removed either
+        want = wanted(s)
         sent = store.state()["sent"]
         todo = [x for x in want if x["key"] not in sent][: int(s["max_per_run"])]
-        gone = list(removals(s, {x["key"] for x in want}).items())[: int(s["max_per_run"])]
-        if not todo and not gone:
+        if not todo:
             result, detail = "nothing", "the TV is up to date"
             log(detail)
             return result
@@ -133,24 +100,6 @@ def run(manual=False):
             log(f"skipped: {detail}")
             return result
         im = Immich(s["immich_url"], s["immich_key"]) if s["immich_url"] else None
-        removed = 0
-        for key, info in gone:                # removals first (frees space; one photo per Delete-mode visit)
-            fp = sent.get(key, {}).get("fp") or info.get("fp") or fp_from_source(key, s, im)
-            if not fp:
-                log(f"can't recognise {info['name']} on the TV any more (no copy left to compare): delete it on the TV yourself")
-            else:
-                path = tv.delete_photo(fp, info["name"])
-                if path:
-                    removed += 1
-                    expect = sent.get(key, {}).get("tv_name") or legacy_tv_name(info["name"])
-                    got = os.path.basename(path)
-                    if not got.startswith(os.path.splitext(expect)[0]):
-                        # a look-alike was deleted instead: forget it so it is sent again
-                        other = next((k for k, v in sent.items() if got.startswith(os.path.splitext(v.get("tv_name") or legacy_tv_name(v.get("name", "")))[0])), None)
-                        log(f"warning: the TV deleted {got}, expected {expect}" + ("; it will be sent again" if other else ""))
-                        if other:
-                            store.update_state(lambda st: st["sent"].pop(other, None))
-            store.update_state(lambda st: (st["sent"].pop(key, None), st.setdefault("remove", {}).pop(key, None)))
         # Prepare uploads first, so the TV's dialog is open as briefly as possible.
         ready, skipped = [], []
         for x in todo:
@@ -181,12 +130,7 @@ def run(manual=False):
                         store.update_state(lambda st: st["sent"].__setitem__(x["key"], rec))
             finally:
                 tv.close_upload(base)
-        parts = []
-        if ready:
-            parts.append(f"sent {ok} of {len(ready)}")
-        if gone:
-            parts.append(f"removed {removed} of {len(gone)}")
-        detail = ", ".join(parts) or "nothing to do"
+        detail = f"sent {ok} of {len(ready)}"
         result = "done" if ok == len(ready) else "failed"
         log(detail)
         return result

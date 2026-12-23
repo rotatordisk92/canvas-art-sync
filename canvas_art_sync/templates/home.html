@@ -7,9 +7,6 @@
     <h2><span class="spin"></span> Sending photos to your TV…</h2>
   {% elif sum.error %}
     <h2>⚠️ Couldn't check your photos</h2><p class="hint">{{ sum.error }}</p>
-  {% elif sum.todo == 0 and sum.remove %}
-    <h2>{{ sum.remove }} photo{{ 's' if sum.remove != 1 }} to remove from the TV</h2>
-    <p class="hint">{{ 'When you click Sync now' if s.schedule == 'manual' else 'Done ' ~ (st.next_run|when) }}.</p>
   {% elif sum.chosen == 0 %}
     <h2>No photos chosen yet</h2><p><a class="button" href="{{ url_for('photos') }}">Choose photos</a></p>
   {% elif sum.todo == 0 %}
@@ -22,7 +19,7 @@
   {% endif %}
   {% if not running %}
   <form method="post" action="{{ url_for('send_now') }}" class="row">
-    <button id="sendbtn" {{ 'disabled' if sum.todo == 0 and not sum.remove }}>Sync now</button>
+    <button id="sendbtn" {{ 'disabled' if sum.todo == 0 }}>Sync now</button>
     <span class="hint" id="sendhint">Your TV needs to be showing Art Mode. You'll see its upload screen for a moment.</span>
   </form>
   {% endif %}

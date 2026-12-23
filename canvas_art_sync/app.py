@@ -66,8 +66,7 @@ def summary(s):
     sent = store.state()["sent"]
     todo = [x for x in want if x["key"] not in sent]
     skipped = sum(1 for x in want if sent.get(x["key"], {}).get("skipped"))
-    remove = len(sync.removals(s, {x["key"] for x in want}))
-    return {"chosen": len(want), "on_tv": len(want) - len(todo) - skipped, "todo": len(todo), "skipped": skipped, "remove": remove,
+    return {"chosen": len(want), "on_tv": len(want) - len(todo) - skipped, "todo": len(todo), "skipped": skipped,
             "next_batch": min(len(todo), int(s["max_per_run"])), "error": ""}
 
 
@@ -237,8 +236,7 @@ def photos():
                 msg, bad = f"Couldn't connect to Immich: {e}", True
         elif action == "immich_disconnect":
             s = store.save_settings(immich_url="", immich_key="", albums=[], latest_enabled=False)
-            msg = ("Disconnected from Immich. Its photos are removed from your TV at the next sync." if s.get("remove_unchosen")
-                   else "Disconnected from Immich. Photos already on your TV stay there.")
+            msg = "Disconnected from Immich. Photos already on your TV stay there."
         elif action == "immich_choose":
             s = store.save_settings(albums=request.form.getlist("album"),
                                     latest_enabled=bool(request.form.get("latest_enabled")),
@@ -249,24 +247,10 @@ def photos():
             msg = "Saved."
         elif action == "remove":
             try:
-                path = _library_path(request.form.get("name", ""))
-                key = sync._file_key(path)
-                rec = store.state()["sent"].get(key)
-                if rec and not rec.get("skipped"):     # on the TV: queue it, with what it looks like
-                    fp = rec.get("fp")
-                    if not fp:
-                        jpg = images.prepare(open(path, "rb").read(), portrait="fit")
-                        fp = images.fingerprint(jpg) if jpg else None
-                    sync.queue_removal(key, rec.get("name", os.path.basename(path)), fp)
-                    msg = "Deleted here. It is removed from your TV at the next sync (or click Sync now on Home)."
-                else:
-                    msg = "Deleted here. It was never on your TV."
-                os.remove(path)
+                os.remove(_library_path(request.form.get("name", "")))
+                msg = "Deleted here. If it was sent, it stays on your TV: delete it there (My Photos → Edit → Delete)."
             except (ValueError, OSError) as e:
-                msg, bad = f"Couldn't remove that photo: {e}", True
-        elif action == "keep_in_step":
-            s = store.save_settings(remove_unchosen=bool(request.form.get("remove_unchosen")))
-            msg = "Saved."
+                msg, bad = f"Couldn't delete that photo: {e}", True
         elif action == "portrait":
             s = store.save_settings(portrait=request.form.get("portrait", "fit"))
             if s["portrait"] == "fit":   # tall photos skipped earlier become eligible again
