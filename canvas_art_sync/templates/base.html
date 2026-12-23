@@ -2,23 +2,33 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>canvas-art-sync</title>
+<title>Canvas Art Sync</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
 </head>
 <body>
 <header>
-  <a class="brand" href="{{ url_for('home') }}">🖼️ canvas-art-sync</a>
+  <a class="brand" href="{{ url_for('home') }}"><span class="logo">▣</span> Canvas Art Sync</a>
+  {% if onboarded %}
   <nav>
-    <a href="{{ url_for('home') }}">Status</a>
-    <a href="{{ url_for('sources') }}">Photos</a>
-    <a href="{{ url_for('schedule') }}">Schedule</a>
-    <a href="{{ url_for('setup') }}">TV setup</a>
+    <a href="{{ url_for('home') }}" class="{{ 'on' if page == 'home' }}">Home</a>
+    <a href="{{ url_for('photos') }}" class="{{ 'on' if page == 'photos' }}">Photos</a>
+    <a href="{{ url_for('schedule') }}" class="{{ 'on' if page == 'schedule' }}">Schedule</a>
+    <a href="{{ url_for('tv_page') }}" class="{{ 'on' if page == 'tv' }}">TV</a>
   </nav>
+  {% endif %}
 </header>
+{% if not onboarded and page in steps %}
+<ol class="stepper">
+  {% for st, label in [('tv', 'Connect your TV'), ('photos', 'Choose photos'), ('schedule', 'Pick a time')] %}
+  <li class="{{ 'now' if st == page else ('done' if loop.index0 < steps.index(page) else '') }}"><span>{{ loop.index }}</span>{{ label }}</li>
+  {% endfor %}
+</ol>
+{% endif %}
 <main>
-{% if msg %}<p class="note {{ 'ok' if ok else '' }}">{{ msg }}</p>{% endif %}
+{% if msg %}<p class="note {{ 'bad' if bad else 'good' }}">{{ msg }}</p>{% endif %}
 {% block body %}{% endblock %}
 </main>
-<footer>canvas-art-sync {{ version }}</footer>
+<footer>Canvas Art Sync {{ version }} · not made by or affiliated with Hisense</footer>
 </body>
 </html>

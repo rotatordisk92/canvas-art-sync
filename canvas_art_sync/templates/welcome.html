@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="hero">
+  <h1>Your own photos in your TV's Art Mode</h1>
+  <p class="lead">Hisense CanvasTV's <b>Art Mode</b> shows pictures like a framed print on the wall.
+    Canvas Art Sync keeps it filled with <b>your</b> photos: from your <b>Immich</b> library or photos you upload here.
+    New photos are sent by themselves, while nobody is looking.</p>
+  <div class="three">
+    <div><span class="num">1</span><h3>Connect your TV</h3><p>Turn on one setting on the TV and allow this app once.</p></div>
+    <div><span class="num">2</span><h3>Choose photos</h3><p>Immich albums, your newest Immich photos, or photos from this computer.</p></div>
+    <div><span class="num">3</span><h3>Pick a time</h3><p>For example every night. It never turns your TV on.</p></div>
+  </div>
+  <p class="hint">You'll need: the TV and its remote, the TV on the same network as this app, about 5 minutes.</p>
+  <a class="button big" href="{{ url_for('tv_page') }}">Get started</a>
+</section>
+{% endblock %}

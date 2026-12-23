@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Choose your photos</h1>
+<p class="lead">Pick where photos come from: Immich, this computer, or both. New photos go to your TV by themselves,
+  and a photo is never sent twice.</p>
+
+<section class="card">
+  <div class="cardhead"><h2>From Immich</h2>
+    {% if immich %}<form method="post"><input type="hidden" name="action" value="immich_disconnect"><button class="link">Disconnect</button></form>{% endif %}</div>
+  <p class="hint">Immich is a photo library you run yourself (immich.app). Don't use it? Skip this part.</p>
+  {% if not immich %}
+  <form method="post"><input type="hidden" name="action" value="immich_connect">
+    <label>Immich address <input name="immich_url" value="{{ s.immich_url }}" placeholder="http://192.168.1.10:2283" required></label>
+    <label>API key <input name="immich_key" type="password" required autocomplete="off"></label>
+    <details><summary>How do I get an API key?</summary>
+      <ol class="howto"><li>Open Immich, click your profile picture → <b>Account Settings → API Keys → New API Key</b>.</li>
+        <li>Name it “Canvas Art Sync” and allow: <b>asset.read</b>, <b>asset.download</b>, <b>album.read</b>.</li>
+        <li>Copy the key and paste it here.</li></ol></details>
+    <button>Connect</button></form>
+  {% elif immich.error %}
+  <p class="note bad">Can't reach Immich at {{ s.immich_url }}: {{ immich.error }}</p>
+  {% else %}
+  <p class="hint">Connected to {{ s.immich_url }}.</p>
+  <form method="post" onchange="this.submit()"><input type="hidden" name="action" value="immich_choose">
+    <h3>Albums to show on the TV</h3>
+    <div class="checks">{% for a in immich.albums %}
+      <label><input type="checkbox" name="album" value="{{ a.id }}" {{ 'checked' if a.id in s.albums }}> {{ a.name }} <span class="hint">· {{ a.count }} photo{{ "s" if a.count != 1 }}</span></label>
+    {% else %}<p class="hint">You have no albums in Immich yet.</p>{% endfor %}</div>
+    <h3>Your newest photos</h3>
+    <label><input type="checkbox" name="latest_enabled" {{ 'checked' if s.latest_enabled }}>
+      Also send my newest <input name="latest_n" type="number" min="1" max="2000" value="{{ s.latest_n }}" class="num"> photos from Immich</label>
+    <p class="hint">Keeps your TV up to date as you take new pictures, whatever album they are in. Changes are saved as you click.</p>
+    <noscript><button>Save</button></noscript></form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>From this computer</h2>
+  <div id="drop" class="drop">
+    <p><b>Drag photos or a folder here</b></p>
+    <p>or <label class="button small">Choose photos<input type="file" id="pickfiles" accept="image/*,.heic,.heif" multiple hidden></label>
+       <label class="button small">Choose a folder<input type="file" id="pickfolder" webkitdirectory multiple hidden></label></p>
+    <p id="upmsg" class="hint">JPG, PNG, HEIC… They are kept by this app and sent at the next sync.</p>
+  </div>
+  {% if library %}
+  <form method="post" class="inline-form"><input type="hidden" name="action" value="library_toggle">
+    <label><input type="checkbox" name="library_enabled" onchange="this.form.submit()" {{ 'checked' if s.library_enabled }}>
+      Send {{ "this photo" if library|length == 1 else "these " ~ library|length ~ " photos" }} to the TV</label></form>
+  <div class="thumbs">{% for x in library %}
+    <figure><img src="{{ url_for('thumb_file', name=x.rel) }}" loading="lazy" alt="">
+      <figcaption><span class="tag {{ 'on' if x.on_tv }}">{{ 'On TV' if x.on_tv else 'Waiting' }}</span>
+      <form method="post"><input type="hidden" name="action" value="remove"><input type="hidden" name="name" value="{{ x.rel }}">
+        <button class="link" title="Remove from this app">Remove</button></form></figcaption></figure>
+  {% endfor %}</div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Tall (portrait) photos</h2>
+  <p class="hint">The TV is wide. Wide photos are trimmed a little to fill it. Tall ones can't fill it:</p>
+  <form method="post"><input type="hidden" name="action" value="portrait">
+    <label class="choice"><input type="radio" name="portrait" value="fit" onchange="this.form.submit()" {{ 'checked' if s.portrait == 'fit' }}>
+      <span class="shape tall"></span> Show the whole photo, with black at the sides</label>
+    <label class="choice"><input type="radio" name="portrait" value="skip" onchange="this.form.submit()" {{ 'checked' if s.portrait == 'skip' }}>
+      <span class="shape none"></span> Don't send tall photos</label>
+  </form>
+</section>
+
+<section class="summary">
+  {% if sum.error %}<p>⚠️ Couldn't count your photos: {{ sum.error }}</p>
+  {% elif sum.chosen == 0 %}<p>No photos chosen yet.</p>
+  {% else %}<p><b>{{ sum.chosen }}</b> photo{{ 's' if sum.chosen != 1 }} chosen · <b>{{ sum.on_tv }}</b> already on your TV · <b>{{ sum.todo }}</b> still to send
+    {% if sum.skipped %}· {{ sum.skipped }} tall ones skipped{% endif %}</p>{% endif %}
+  {% if not onboarded %}<a class="button big" href="{{ url_for('schedule') }}">Next: pick a time →</a>{% endif %}
+</section>
+
+<script>
+const msg = document.getElementById("upmsg");
+async function send(files) {
+  files = [...files].filter(f => /\.(jpe?g|png|webp|heic|heif|bmp|tiff?)$/i.test(f.name));
+  if (!files.length) { msg.textContent = "No photos found in that selection."; return; }
+  let done = 0;
+  for (let i = 0; i < files.length; i += 10) {           // small batches: progress, and no huge single request
+    const fd = new FormData();
+    files.slice(i, i + 10).forEach(f => fd.append("photos", f, f.name));
+    msg.textContent = `Uploading… ${done} of ${files.length}`;
+    const r = await fetch("{{ url_for('upload') }}", {method: "POST", body: fd});
+    if (!r.ok) { msg.textContent = "Upload failed (" + r.status + ")."; return; }
+    done += Math.min(10, files.length - i);
+  }
+  location.reload();
+}
+async function walk(entry, out) {                         // dropped folders
+  if (entry.isFile) { out.push(await new Promise(r => entry.file(r))); return; }
+  const reader = entry.createReader();
+  let batch;
+  do { batch = await new Promise(r => reader.readEntries(r)); for (const e of batch) await walk(e, out); } while (batch.length);
+}
+const drop = document.getElementById("drop");
+["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(e => drop.addEventListener(e, () => drop.classList.remove("over")));
+drop.addEventListener("drop", async ev => {
+  ev.preventDefault();
+  const out = [], entries = [...ev.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) { for (const e of entries) await walk(e, out); } else out.push(...ev.dataTransfer.files);
+  send(out);
+});
+document.getElementById("pickfiles").onchange = e => send(e.target.files);
+document.getElementById("pickfolder").onchange = e => send(e.target.files);
+</script>
+{% endblock %}

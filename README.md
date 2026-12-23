@@ -11,7 +11,7 @@ on the TV.
 
 ## What it does
 
-- **Setup wizard:** TV IP → ADB trust prompt → checks Art Mode is installed → test run.
+- **A guided first run** for people who have never used it: connect the TV (the page waits while you accept the trust prompt on the TV), choose photos, pick a time. Afterwards the home page says in plain words what happens next.
 - **Photos:** pick Immich albums, and/or "latest N from the library", and/or upload a folder from
   your computer. Landscape photos are cropped to fill 3840×2160; portrait photos are shown whole on
   black (or skipped). iPhone HEIC works.

@@ -1,14 +1,20 @@
-"""Web page + scheduler. Run: python -m canvas_art_sync.app"""
+"""Web page + scheduler. Run: python -m canvas_art_sync.app
+
+The page is written for someone who has never used it: a first-run guide (TV → photos → when),
+then a home page that says in plain words what will happen next."""
 import functools
+import hashlib
 import hmac
 import os
 import re
 import threading
+import urllib.request
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
+from PIL import Image, ImageOps
 from werkzeug.utils import secure_filename
 
-from . import store, sync
+from . import images, store, sync  # images registers HEIC support
 from .immich import Immich, ImmichError
 from .tv import TV, TVError
 
@@ -16,6 +22,8 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_UPLOAD_MB", "2048")) * 1024 * 1024
 PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 VERSION = os.environ.get("APP_VERSION", "dev")
+PHOTO_EXT = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff")
+STEPS = ["tv", "photos", "schedule"]
 
 
 def guarded(view):
@@ -32,7 +40,55 @@ def guarded(view):
 
 @app.context_processor
 def common():
-    return {"version": VERSION}
+    s = store.settings()
+    page = {"home": "home", "tv_page": "tv", "photos": "photos", "schedule": "schedule"}.get(request.endpoint, "")
+    return {"version": VERSION, "onboarded": s.get("onboarded"), "steps": STEPS, "page": page}
+
+
+def _library_path(name):
+    root = os.path.realpath(store.LIBRARY)
+    p = os.path.realpath(os.path.join(root, name))
+    if not p.startswith(root + os.sep):
+        raise ValueError("bad name")
+    return p
+
+
+def _immich(s):
+    return Immich(s["immich_url"], s["immich_key"]) if s["immich_url"] and s["immich_key"] else None
+
+
+def summary(s):
+    """What the settings choose, what is already on the TV, what the next run sends."""
+    try:
+        want = sync.wanted(s)
+    except Exception as e:
+        return {"error": str(e)}
+    sent = store.state()["sent"]
+    todo = [x for x in want if x["key"] not in sent]
+    skipped = sum(1 for x in want if sent.get(x["key"], {}).get("skipped"))
+    return {"chosen": len(want), "on_tv": len(want) - len(todo) - skipped, "todo": len(todo), "skipped": skipped,
+            "next_batch": min(len(todo), int(s["max_per_run"])), "error": ""}
+
+
+@app.template_filter("when")
+def when(iso):
+    """'2026-12-23T03:00' -> 'tonight at 3:00 AM' / 'Wed 24 Dec at 3:00 AM' (plain words for the page)."""
+    import datetime as dt
+    if not iso:
+        return ""
+    try:
+        t = dt.datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    clock = t.strftime("%I:%M %p").lstrip("0")
+    days = (t.date() - dt.date.today()).days
+    if days == 0:
+        return ("tonight" if t.hour >= 18 or t.hour < 5 else "today") + " at " + clock
+    if days == 1:
+        return ("tonight" if t.hour < 5 else "tomorrow") + " at " + clock
+    if days == -1:
+        return "yesterday at " + clock
+    return t.strftime("%a %d %b") + " at " + clock
 
 
 @app.get("/healthz")
@@ -40,22 +96,38 @@ def healthz():
     return "ok"
 
 
+# ---- home -------------------------------------------------------------------------------
 @app.get("/")
 @guarded
 def home():
     s = store.settings()
-    if not s["tv_ip"]:
-        return redirect(url_for("setup"))
+    if not s.get("onboarded"):
+        return redirect(url_for("welcome") if not s["tv_ip"] else url_for("tv_page"))
     st = store.state()
-    try:
-        todo = len(sync.pending(s))
-        todo_err = ""
-    except Exception as e:
-        todo, todo_err = None, str(e)
-    sent = [dict(v, key=k) for k, v in st["sent"].items() if not v.get("skipped")]
-    sent.sort(key=lambda v: v.get("at", ""), reverse=True)
-    return render_template("home.html", s=s, st=st, todo=todo, todo_err=todo_err, sent=sent[:30],
-                           sent_count=len(sent), log=list(sync.LOG)[-40:], running=sync._running.locked())
+    recent = sorted(([k, v] for k, v in st["sent"].items() if not v.get("skipped")), key=lambda kv: kv[1].get("at", ""), reverse=True)[:12]
+    return render_template("home.html", s=s, st=st, sum=summary(s), recent=recent, log=list(sync.LOG)[-60:],
+                           running=sync._running.locked())
+
+
+@app.get("/welcome")
+@guarded
+def welcome():
+    return render_template("welcome.html")
+
+
+@app.post("/send")
+@guarded
+def send_now():
+    sync.run_in_background(manual=True)
+    return redirect(url_for("home"))
+
+
+@app.get("/api/status")
+@guarded
+def api_status():
+    st = store.state()
+    return jsonify({"last_run": st.get("last_run"), "next_run": st.get("next_run"), "running": sync._running.locked(),
+                    "sent": sum(1 for v in st["sent"].values() if not v.get("skipped")), "version": VERSION})
 
 
 @app.get("/api/tv")
@@ -63,111 +135,179 @@ def home():
 def api_tv():
     s = store.settings()
     if not s["tv_ip"]:
-        return jsonify({"mode": "not set up"})
+        return jsonify({"mode": "not_set_up"})
     try:
         return jsonify(TV(s["tv_ip"]).state())
     except TVError as e:
         return jsonify({"mode": "error", "error": str(e)})
 
 
-@app.get("/api/status")
+# ---- step 1: the TV ---------------------------------------------------------------------
+@app.route("/tv", methods=["GET", "POST"])
 @guarded
-def api_status():
-    st = store.state()
-    return jsonify({"last_run": st.get("last_run"), "next_run": st.get("next_run"),
-                    "sent": sum(1 for v in st["sent"].values() if not v.get("skipped")),
-                    "running": sync._running.locked(), "version": VERSION})
+def tv_page():
+    s, msg = store.settings(), ""
+    if request.method == "POST":
+        ip = request.form.get("ip", "").strip()
+        if re.fullmatch(r"[A-Za-z0-9.-]+", ip):
+            s = store.save_settings(tv_ip=ip, tv_tested=False)
+        else:
+            msg = "That doesn't look like an address. It looks like 192.168.1.50."
+    return render_template("tv.html", s=s, msg=msg, bad=bool(msg))
 
 
-@app.post("/sync")
+@app.get("/api/tv/check")
 @guarded
-def sync_now():
-    sync.run_in_background(manual=True)
-    return redirect(url_for("home"))
-
-
-# ---- setup wizard: IP -> ADB trust -> Art Mode present -> test the upload page ----------
-@app.route("/setup", methods=["GET", "POST"])
-@guarded
-def setup():
+def api_tv_check():
+    """Polled by the TV page: connection state, then whether Art Mode is there."""
     s = store.settings()
-    step, msg, ok = "ip", "", False
-    if request.method == "POST":
-        action = request.form.get("action")
-        if action == "ip":
-            ip = request.form.get("ip", "").strip()
-            if not re.fullmatch(r"[\w.-]+", ip):
-                msg = "Type the TV's IP address, for example 192.168.1.50."
-            else:
-                s = store.save_settings(tv_ip=ip)
-                action = "connect"
-        if action == "connect":
-            st = TV(s["tv_ip"], log=sync.log).connect()
-            if st == "device":
-                step, action = "app", "app"
-            elif st == "unauthorized":
-                step, msg = "trust", "The TV shows “Allow USB debugging?” (or “Allow debugging?”). Tick “Always allow from this computer”, select Allow, then press Check again."
-            else:
-                step, msg = "trust", f"The TV does not answer on {s['tv_ip']}:5555 ({st}). Check the IP, that the TV is on, and that Network debugging is on in Developer options. Then press Check again."
-        if action == "app":
-            try:
-                ok = TV(s["tv_ip"]).has_artmode()
-            except TVError as e:
-                ok, msg = False, str(e)
-            step = "test" if ok else "app"
-            if not ok:
-                msg = msg or "This TV has no Hisense Art Mode app (com.vt.arttv.artmode). canvas-art-sync only works with Art Mode."
-        if action == "test":
-            tv = TV(s["tv_ip"], log=sync.log)
-            try:
-                base = tv.open_upload()
-                tv.close_upload(base)
-                step, ok, msg = "done", True, f"The upload page opened and closed again ({base.rsplit(':', 1)[0]}:…). Setup is complete."
-            except TVError as e:
-                step, msg = "test", f"{e}. Make sure Art Mode is on the screen, then try again."
-    return render_template("setup.html", s=s, step=step, msg=msg, ok=ok)
+    if not s["tv_ip"]:
+        return jsonify({"state": "no_ip"})
+    tv = TV(s["tv_ip"])
+    try:
+        st = tv.connect()
+        out = {"state": st}
+        if st == "device":
+            out["artmode"] = tv.has_artmode()
+            out["mode"] = tv.state()["mode"]
+        return jsonify(out)
+    except TVError as e:
+        return jsonify({"state": "error", "error": str(e)})
 
 
-# ---- sources: Immich albums / latest N / photos uploaded here --------------------------
-@app.route("/sources", methods=["GET", "POST"])
+@app.post("/api/tv/test")
 @guarded
-def sources():
-    s, msg, albums = store.settings(), "", None
+def api_tv_test():
+    s = store.settings()
+    tv = TV(s["tv_ip"], log=sync.log)
+    try:
+        base = tv.open_upload()
+        tv.close_upload(base)
+        store.save_settings(tv_tested=True)
+        return jsonify({"ok": True})
+    except TVError as e:
+        return jsonify({"ok": False, "error": str(e)})
+
+
+# ---- step 2: photos ---------------------------------------------------------------------
+@app.route("/photos", methods=["GET", "POST"])
+@guarded
+def photos():
+    s, msg, bad = store.settings(), "", False
     if request.method == "POST":
         action = request.form.get("action")
-        if action == "immich":
-            s = store.save_settings(immich_url=request.form.get("immich_url", "").strip(),
-                                    immich_key=request.form.get("immich_key", "").strip() or s["immich_key"])
-            msg = "Immich settings saved."
-        elif action == "choose":
+        if action == "immich_connect":
+            url = request.form.get("immich_url", "").strip().rstrip("/")
+            key = request.form.get("immich_key", "").strip() or s["immich_key"]
+            try:
+                n = len(Immich(url, key).albums())
+                s = store.save_settings(immich_url=url, immich_key=key)
+                msg = f"Connected to Immich. {n} albums found: pick the ones you want below."
+            except ImmichError as e:
+                msg, bad = f"Couldn't connect to Immich: {e}", True
+        elif action == "immich_disconnect":
+            s = store.save_settings(immich_url="", immich_key="", albums=[], latest_enabled=False)
+            msg = "Disconnected from Immich. Photos already on your TV stay there."
+        elif action == "immich_choose":
             s = store.save_settings(albums=request.form.getlist("album"),
                                     latest_enabled=bool(request.form.get("latest_enabled")),
-                                    latest_n=max(1, min(2000, int(request.form.get("latest_n") or 50))),
-                                    library_enabled=bool(request.form.get("library_enabled")),
-                                    portrait=request.form.get("portrait", "fit"))
+                                    latest_n=max(1, min(2000, int(request.form.get("latest_n") or 50))))
             msg = "Saved."
-        elif action == "upload":
-            n = 0
-            os.makedirs(store.LIBRARY, exist_ok=True)
-            for f in request.files.getlist("photos"):
-                name = secure_filename(os.path.basename(f.filename or ""))
-                if not name or not name.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff")):
-                    continue
-                dest, i = os.path.join(store.LIBRARY, name), 1
-                while os.path.exists(dest):
-                    stem, ext = os.path.splitext(name)
-                    dest, i = os.path.join(store.LIBRARY, f"{stem}-{i}{ext}"), i + 1
-                f.save(dest)
-                n += 1
-            msg = f"Added {n} photo(s) to the library."
-    if s["immich_url"] and s["immich_key"]:
+        elif action == "library_toggle":
+            s = store.save_settings(library_enabled=bool(request.form.get("library_enabled")))
+            msg = "Saved."
+        elif action == "remove":
+            try:
+                os.remove(_library_path(request.form.get("name", "")))
+                msg = "Removed from this app. If it was already sent, it stays on your TV until you delete it there."
+            except (ValueError, OSError):
+                msg, bad = "Couldn't remove that photo.", True
+        elif action == "portrait":
+            s = store.save_settings(portrait=request.form.get("portrait", "fit"))
+            if s["portrait"] == "fit":   # tall photos skipped earlier become eligible again
+                store.update_state(lambda st: st.__setitem__("sent", {k: v for k, v in st["sent"].items() if not v.get("skipped")}))
+            msg = "Saved."
+    im = None
+    if _immich(s):
         try:
-            albums = Immich(s["immich_url"], s["immich_key"]).albums()
+            im = {"albums": _immich(s).albums(), "error": ""}
         except ImmichError as e:
-            msg = (msg + " " if msg else "") + str(e)
-    return render_template("sources.html", s=s, msg=msg, albums=albums, library=sync.library_files())
+            im = {"albums": [], "error": str(e)}
+    sent = store.state()["sent"]
+    lib = sorted(sync.library_files(), key=lambda x: x["taken"], reverse=True)
+    for x in lib:
+        x["rel"] = os.path.relpath(x["path"], store.LIBRARY)
+        x["on_tv"] = sync._file_key(x["path"]) in sent
+    return render_template("photos.html", s=s, msg=msg, bad=bad, immich=im, library=lib, sum=summary(s))
 
 
+@app.post("/upload")
+@guarded
+def upload():
+    """Photos from the browser (file picker, folder picker or drag and drop)."""
+    n = 0
+    os.makedirs(store.LIBRARY, exist_ok=True)
+    for f in request.files.getlist("photos"):
+        name = secure_filename(os.path.basename(f.filename or ""))
+        if not name or not name.lower().endswith(PHOTO_EXT):
+            continue
+        dest, i = os.path.join(store.LIBRARY, name), 1
+        while os.path.exists(dest):
+            stem, ext = os.path.splitext(name)
+            dest, i = os.path.join(store.LIBRARY, f"{stem}-{i}{ext}"), i + 1
+        f.save(dest)
+        n += 1
+    return jsonify({"added": n})
+
+
+def _thumb_response(cache, make):
+    if not os.path.exists(cache):
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        try:
+            im = ImageOps.exif_transpose(make()).convert("RGB")
+            im.thumbnail((360, 360))
+            im.save(cache, "JPEG", quality=80)
+        except Exception:
+            return "", 404
+    with open(cache, "rb") as f:
+        return Response(f.read(), mimetype="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/thumb/file/<path:name>")
+@guarded
+def thumb_file(name):
+    try:
+        src = _library_path(name)
+    except ValueError:
+        return "", 404
+    if not os.path.exists(src):
+        return "", 404
+    key = hashlib.sha1(f"{src}{os.path.getmtime(src)}".encode()).hexdigest()
+    return _thumb_response(os.path.join(store.DATA, "thumbs", key + ".jpg"), lambda: Image.open(src))
+
+
+@app.get("/thumb/key/<path:key>")
+@guarded
+def thumb_key(key):
+    """Thumbnail of something already sent: an Immich photo, or an uploaded file still here."""
+    cache = os.path.join(store.DATA, "thumbs", hashlib.sha1(key.encode()).hexdigest() + ".jpg")
+    if key.startswith("immich:"):
+        s = store.settings()
+        if not os.path.exists(cache) and not _immich(s):
+            return "", 404
+        import io
+
+        def fetch():
+            req = urllib.request.Request(f"{s['immich_url']}/api/assets/{key[7:]}/thumbnail", headers={"x-api-key": s["immich_key"]})
+            return Image.open(io.BytesIO(urllib.request.urlopen(req, timeout=20).read()))
+        return _thumb_response(cache, fetch)
+    for x in sync.library_files():
+        if sync._file_key(x["path"]) == key:
+            return _thumb_response(cache, lambda: Image.open(x["path"]))
+    return "", 404
+
+
+# ---- step 3: when -----------------------------------------------------------------------
 @app.route("/schedule", methods=["GET", "POST"])
 @guarded
 def schedule():
@@ -179,6 +319,9 @@ def schedule():
                                 every_hours=max(1, min(168, int(request.form.get("every_hours") or 6))),
                                 allow_when_lit=bool(request.form.get("allow_when_lit")),
                                 max_per_run=max(1, min(200, int(request.form.get("max_per_run") or 30))))
+        if request.form.get("finish"):
+            store.save_settings(onboarded=True)
+            return redirect(url_for("home"))
         msg = "Saved."
     return render_template("schedule.html", s=s, msg=msg, st=store.state())
 

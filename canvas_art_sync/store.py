@@ -16,6 +16,7 @@ DEFAULTS = {
     "allow_when_lit": False,                   # scheduled runs also while the art is visible
     "max_per_run": 30,
     "portrait": "fit",                         # fit | skip
+    "onboarded": False, "tv_tested": False,    # first-run guide finished; the TV test passed
 }
 
 _lock = threading.Lock()

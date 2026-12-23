@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Connect your TV</h1>
+<p class="lead">This app talks to the TV over your home network, the same way a phone does when you use the TV's
+  “Upload from mobile” QR code, so it needs one developer setting turned on.</p>
+
+<details class="card" id="prep" open>
+  <summary><h2 style="display:inline">On the TV, with the remote (one time)</h2></summary>
+  <ol class="howto">
+    <li><b>Settings → System → About</b>, then select <b>Build</b> 7 times, until it says you are a developer.</li>
+    <li><b>Settings → System → Developer options → Network debugging</b>: turn it on.</li>
+    <li>Find the TV's address: <b>Settings → Network &amp; Internet →</b> your Wi-Fi network → <b>IP address</b>
+      (four numbers, like 192.168.1.50).</li>
+  </ol>
+  <p class="hint">Tip: in your router, give the TV a fixed address (a “DHCP reservation”), so it doesn't change later.</p>
+</details>
+
+<section class="card">
+  <h2>The TV's address</h2>
+  <form method="post" class="row">
+    <input name="ip" value="{{ s.tv_ip }}" placeholder="192.168.1.50" required autocomplete="off">
+    <button>{{ 'Change' if s.tv_ip else 'Connect' }}</button>
+  </form>
+
+  {% if s.tv_ip %}
+  <div id="live" class="live">
+    <p id="msg"><span class="spin"></span> Looking for your TV at {{ s.tv_ip }}…</p>
+    <p id="detail" class="hint"></p>
+  </div>
+  {% endif %}
+</section>
+
+{% if s.tv_ip %}
+<section class="card" id="testcard" hidden>
+  <h2>Final check</h2>
+  <p>To send photos, the app opens the TV's <b>Upload from mobile</b> screen, uploads, and closes it again.
+    Let's try that once now (about 15 seconds; you'll see it happen on the TV).</p>
+  <p id="artstate" class="hint"></p>
+  <button id="testbtn" disabled>Try it</button>
+  <p id="testresult"></p>
+</section>
+<p id="next" {{ '' if s.tv_tested else 'hidden' }}><a class="button big" href="{{ url_for('home') if onboarded else url_for('photos') }}">{{ 'Done' if onboarded else 'Next: choose photos →' }}</a></p>
+
+<script>
+const $ = id => document.getElementById(id);
+let tested = {{ 'true' if s.tv_tested else 'false' }}, busy = false;
+function show(icon, text, detail) { $("msg").innerHTML = icon + " " + text; $("detail").textContent = detail || ""; }
+async function check() {
+  if (busy) return;
+  let r;
+  try { r = await (await fetch("{{ url_for('api_tv_check') }}")).json(); } catch (e) { return; }
+  if (r.state === "unauthorized") {
+    show('<span class="spin"></span>', "<b>Look at your TV.</b> It asks “Allow network debugging?”",
+         "Tick “Always allow from this computer” and choose Allow. This page continues by itself.");
+  } else if (r.state === "unreachable" || r.state === "offline" || r.state === "error") {
+    show("⚠️", "Can't reach the TV at {{ s.tv_ip }}.",
+         "Check that the TV is on (or in Art Mode), the address is right and Network debugging is on. Trying again every few seconds…");
+  } else if (r.state === "device" && !r.artmode) {
+    show("❌", "Connected, but this TV has no Art Mode.", "This app only works with Hisense TVs that have Art Mode (CanvasTV).");
+  } else if (r.state === "device") {
+    show("✅", "Connected to your TV. Art Mode is installed.", "");
+    $("prep").open = false;
+    $("testcard").hidden = false;
+    const art = r.mode === "art_showing";
+    $("testbtn").disabled = !art;
+    $("artstate").textContent = art ? "Your TV is showing Art Mode: ready." :
+      "First switch the TV to Art Mode so you can see the art on screen. This button turns on when it does.";
+  }
+}
+$("testbtn") && $("testbtn").addEventListener("click", async () => {
+  busy = true; $("testbtn").disabled = true; $("testresult").innerHTML = '<span class="spin"></span> Watch your TV…';
+  const r = await (await fetch("{{ url_for('api_tv_test') }}", {method: "POST"})).json();
+  busy = false;
+  $("testresult").innerHTML = r.ok ? "✅ It works. Your TV is ready." :
+    "❌ That didn't work: " + r.error + ". Make sure Art Mode is on screen and the TV's language is English, then try again.";
+  if (r.ok) $("next").hidden = false;
+  check();
+});
+check(); setInterval(check, 4000);
+</script>
+{% endif %}
+{% endblock %}
