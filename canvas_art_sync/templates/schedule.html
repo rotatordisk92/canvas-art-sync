@@ -1,26 +1,9 @@
 {% extends "base.html" %}
 {% block body %}
-<h1>When should new photos go to the TV?</h1>
-<p class="lead">Sending takes over the TV screen for about 15 seconds (the TV's upload screen opens and closes).
-  So the app waits until <b>nobody is looking</b>: the TV is in Art Mode and its motion sensor has dimmed the screen.
-  It never turns your TV on, and never interrupts what you're watching. If the moment isn't right, it tries again
-  every 15 minutes for up to 4 hours.</p>
+<h1>When and how should photos go to the TV?</h1>
+<p class="lead">Two last choices. You can change both later under <b>Settings</b>.</p>
 <form method="post">
-<section class="card">
-  <label class="choice"><input type="radio" name="schedule" value="daily" {{ 'checked' if s.schedule == 'daily' }}>
-    Every night at <input name="time" type="time" value="{{ s.time }}"> <span class="hint">(recommended)</span></label>
-  <label class="choice"><input type="radio" name="schedule" value="interval" {{ 'checked' if s.schedule == 'interval' }}>
-    Every <input name="every_hours" type="number" min="1" max="168" value="{{ s.every_hours }}" class="num"> hours</label>
-  <label class="choice"><input type="radio" name="schedule" value="manual" {{ 'checked' if s.schedule == 'manual' }}>
-    <span>Only when I click <b>Sync now</b> on the home page</span></label>
-  <details><summary>More options</summary>
-    <label><input type="checkbox" name="allow_when_lit" {{ 'checked' if s.allow_when_lit }}>
-      Don't wait for a dark screen: also send while the art is visible</label>
-    <label>Send at most <input name="max_per_run" type="number" min="1" max="200" value="{{ s.max_per_run }}" class="num"> photos at a time
-      <span class="hint">(the rest follow next time)</span></label>
-  </details>
-</section>
-{% if onboarded %}<button>Save</button>
-{% else %}<button name="finish" value="1" class="big">Finish</button>{% endif %}
+{% include "_when_how.html" %}
+<button name="finish" value="1" class="big">Finish</button>
 </form>
 {% endblock %}

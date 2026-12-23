@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Settings</h1>
+
+<section class="card" id="tv">
+  <h2>TV</h2>
+  <p>Address <b>{{ s.tv_ip or 'not set' }}</b> · <span id="tvstate" class="hint">checking…</span></p>
+  <a class="button" href="{{ url_for('tv_page') }}">Change or test the connection</a>
+</section>
+
+<form method="post">
+{% include "_when_how.html" %}
+<button>Save</button>
+</form>
+
+<script>
+(async () => {
+  const el = document.getElementById("tvstate");
+  try {
+    const r = await (await fetch("{{ url_for('api_tv_check') }}")).json();
+    el.textContent = r.state === "device" ? (r.artmode ? "✅ connected" : "❌ connected, but no Art Mode")
+      : r.state === "unauthorized" ? "⚠️ the TV asks to allow this app: look at the TV"
+      : "⚠️ not reachable right now (off, or Network debugging is off)";
+  } catch (e) { el.textContent = ""; }
+})();
+</script>
+{% endblock %}

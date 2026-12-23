@@ -41,7 +41,7 @@ def guarded(view):
 @app.context_processor
 def common():
     s = store.settings()
-    page = {"home": "home", "tv_page": "tv", "photos": "photos", "schedule": "schedule"}.get(request.endpoint, "")
+    page = {"home": "home", "tv_page": "tv", "photos": "photos", "schedule": "schedule", "settings": "settings"}.get(request.endpoint, "")
     return {"version": VERSION, "onboarded": s.get("onboarded"), "steps": STEPS, "page": page}
 
 
@@ -251,11 +251,6 @@ def photos():
                 msg = "Deleted here. If it was sent, it stays on your TV: delete it there (My Photos → Edit → Delete)."
             except (ValueError, OSError) as e:
                 msg, bad = f"Couldn't delete that photo: {e}", True
-        elif action == "portrait":
-            s = store.save_settings(portrait=request.form.get("portrait", "fit"))
-            if s["portrait"] == "fit":   # tall photos skipped earlier become eligible again
-                store.update_state(lambda st: st.__setitem__("sent", {k: v for k, v in st["sent"].items() if not v.get("skipped")}))
-            msg = "Saved."
     im = None
     if _immich(s):
         try:
@@ -339,22 +334,41 @@ def thumb_key(key):
 
 
 # ---- step 3: when -----------------------------------------------------------------------
+def _save_when_how(form):
+    t = form.get("time", "03:00")
+    s = store.save_settings(schedule=form.get("schedule", "daily"),
+                            time=t if re.fullmatch(r"\d\d:\d\d", t) else "03:00",
+                            every_hours=max(1, min(168, int(form.get("every_hours") or 6))),
+                            allow_when_lit=bool(form.get("allow_when_lit")),
+                            max_per_run=max(1, min(200, int(form.get("max_per_run") or 30))),
+                            portrait=form.get("portrait") if form.get("portrait") in ("fit", "skip") else "fit")
+    if s["portrait"] == "fit":   # tall photos skipped earlier become eligible again
+        store.update_state(lambda st: st.__setitem__("sent", {k: v for k, v in st["sent"].items() if not v.get("skipped")}))
+    return s
+
+
 @app.route("/schedule", methods=["GET", "POST"])
 @guarded
 def schedule():
+    """Last step of the first-run guide. Afterwards these choices live on the Settings page."""
+    if store.settings().get("onboarded"):
+        return redirect(url_for("settings"))
+    if request.method == "POST":
+        _save_when_how(request.form)
+        store.save_settings(onboarded=True)
+        return redirect(url_for("home"))
+    return render_template("schedule.html", s=store.settings(), msg="")
+
+
+@app.route("/settings", methods=["GET", "POST"])
+@guarded
+def settings():
+    if not store.settings().get("onboarded"):
+        return redirect(url_for("home"))
     s, msg = store.settings(), ""
     if request.method == "POST":
-        t = request.form.get("time", "03:00")
-        s = store.save_settings(schedule=request.form.get("schedule", "daily"),
-                                time=t if re.fullmatch(r"\d\d:\d\d", t) else "03:00",
-                                every_hours=max(1, min(168, int(request.form.get("every_hours") or 6))),
-                                allow_when_lit=bool(request.form.get("allow_when_lit")),
-                                max_per_run=max(1, min(200, int(request.form.get("max_per_run") or 30))))
-        if request.form.get("finish"):
-            store.save_settings(onboarded=True)
-            return redirect(url_for("home"))
-        msg = "Saved."
-    return render_template("schedule.html", s=s, msg=msg, st=store.state())
+        s, msg = _save_when_how(request.form), "Saved."
+    return render_template("settings.html", s=s, msg=msg)
 
 
 def main():

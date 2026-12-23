@@ -57,21 +57,10 @@
   {% endif %}
 </section>
 
-<section class="card">
-  <h2>Tall (portrait) photos</h2>
-  <p class="hint">The TV is wide. Wide photos are trimmed a little to fill it. Tall ones can't fill it:</p>
-  <form method="post"><input type="hidden" name="action" value="portrait">
-    <label class="choice"><input type="radio" name="portrait" value="fit" onchange="this.form.submit()" {{ 'checked' if s.portrait == 'fit' }}>
-      <span class="shape tall"></span> Show the whole photo, with black at the sides</label>
-    <label class="choice"><input type="radio" name="portrait" value="skip" onchange="this.form.submit()" {{ 'checked' if s.portrait == 'skip' }}>
-      <span class="shape none"></span> Don't send tall photos</label>
-  </form>
-</section>
-
 <section class="summary">
   {% if sum.error %}<p>⚠️ Couldn't count your photos: {{ sum.error }}</p>
   {% else %}<p>{% if sum.chosen == 0 %}No photos chosen yet{% else %}<b>{{ sum.chosen }}</b> photo{{ 's' if sum.chosen != 1 }} chosen · <b>{{ sum.on_tv }}</b> sent to your TV · <b>{{ sum.todo }}</b> still to send{% if sum.skipped %} · {{ sum.skipped }} tall ones skipped{% endif %}{% endif %}</p>{% endif %}
-  {% if not onboarded %}<a class="button big" href="{{ url_for('schedule') }}">Next: pick a time →</a>{% endif %}
+  {% if not onboarded %}<a class="button big" href="{{ url_for('schedule') }}">Next: when and how →</a>{% endif %}
 </section>
 
 <script>

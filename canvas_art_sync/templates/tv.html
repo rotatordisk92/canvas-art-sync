@@ -39,7 +39,7 @@
   <button id="testbtn" disabled>Try it</button>
   <p id="testresult"></p>
 </section>
-<p id="next" {{ '' if s.tv_tested else 'hidden' }}><a class="button big" href="{{ url_for('home') if onboarded else url_for('photos') }}">{{ 'Done' if onboarded else 'Next: choose photos →' }}</a></p>
+<p id="next" {{ '' if s.tv_tested else 'hidden' }}><a class="button big" href="{{ url_for('settings') if onboarded else url_for('photos') }}">{{ 'Back to Settings' if onboarded else 'Next: choose photos →' }}</a></p>
 
 <script>
 const $ = id => document.getElementById(id);

@@ -13,14 +13,13 @@
   <nav>
     <a href="{{ url_for('home') }}" class="{{ 'on' if page == 'home' }}">Home</a>
     <a href="{{ url_for('photos') }}" class="{{ 'on' if page == 'photos' }}">Photos</a>
-    <a href="{{ url_for('schedule') }}" class="{{ 'on' if page == 'schedule' }}">Schedule</a>
-    <a href="{{ url_for('tv_page') }}" class="{{ 'on' if page == 'tv' }}">TV</a>
+    <a href="{{ url_for('settings') }}" class="{{ 'on' if page in ('settings', 'tv') }}">Settings</a>
   </nav>
   {% endif %}
 </header>
 {% if not onboarded and page in steps %}
 <ol class="stepper">
-  {% for st, label in [('tv', 'Connect your TV'), ('photos', 'Choose photos'), ('schedule', 'Pick a time')] %}
+  {% for st, label in [('tv', 'Connect your TV'), ('photos', 'Choose photos'), ('schedule', 'When and how')] %}
   <li class="{{ 'now' if st == page else ('done' if loop.index0 < steps.index(page) else '') }}"><span>{{ loop.index }}</span>{{ label }}</li>
   {% endfor %}
 </ol>
