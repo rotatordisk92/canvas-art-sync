@@ -52,7 +52,7 @@ Open `http://<host>:8080` and follow the wizard. Before that, on the TV:
 4. When the wizard connects, the TV asks **"Allow debugging?"**: tick *Always allow from this
    computer* and allow. The key it trusts is kept in `/data/adb`; keep that folder.
 
-For Immich, make an API key (*Account Settings → API Keys*) with **asset.read, asset.download,
+For Immich, make an API key (*Account Settings → API Keys*) with **asset.read, asset.view, asset.download,
 album.read**.
 
 ## Data and settings
