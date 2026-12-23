@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card">
+  <h2>TV setup</h2>
+  <ol class="steps">
+    <li class="{{ 'now' if step in ['ip','trust'] else 'done' }}">TV address and trust (ADB)</li>
+    <li class="{{ 'now' if step == 'app' else ('done' if step in ['test','done'] else '') }}">Art Mode on the TV</li>
+    <li class="{{ 'now' if step == 'test' else ('done' if step == 'done' else '') }}">Test the upload page</li>
+  </ol>
+  {% if step in ['ip', 'trust'] %}
+  <p>On the TV: <b>Settings → System → About</b>, select <b>Build</b> 7 times; then <b>Developer options → Network debugging</b> on.
+     Give the TV a fixed IP in your router.</p>
+  <form method="post"><input type="hidden" name="action" value="ip">
+    <label>TV IP address <input name="ip" value="{{ s.tv_ip }}" placeholder="192.168.1.50" required></label>
+    <button>Connect</button></form>
+  {% if step == 'trust' %}<form method="post"><input type="hidden" name="action" value="connect"><button>Check again</button></form>{% endif %}
+  {% elif step == 'app' %}
+  <form method="post"><input type="hidden" name="action" value="app"><button>Check again</button></form>
+  {% elif step == 'test' %}
+  <p>✅ Connected, Art Mode found. Last step: with <b>Art Mode on the screen</b>, the app opens “Upload from mobile”, reads its address and closes it again (about 15 seconds; you'll see it on the TV).</p>
+  <form method="post"><input type="hidden" name="action" value="test"><button>Run the test</button></form>
+  {% elif step == 'done' %}
+  <p><a class="button" href="{{ url_for('sources') }}">Choose photos →</a></p>
+  {% endif %}
+</section>
+{% endblock %}

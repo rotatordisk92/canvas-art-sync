@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card">
+  <h2>When to sync</h2>
+  <form method="post">
+    <label class="inline"><input type="radio" name="schedule" value="daily" {{ 'checked' if s.schedule == 'daily' }}> Every day at
+      <input name="time" type="time" value="{{ s.time }}"></label>
+    <label class="inline"><input type="radio" name="schedule" value="interval" {{ 'checked' if s.schedule == 'interval' }}> Every
+      <input name="every_hours" type="number" min="1" max="168" value="{{ s.every_hours }}" class="num"> hours</label>
+    <label class="inline"><input type="radio" name="schedule" value="manual" {{ 'checked' if s.schedule == 'manual' }}> Only when I press Sync now</label>
+    <label class="inline"><input type="checkbox" name="allow_when_lit" {{ 'checked' if s.allow_when_lit }}> Also run while the art is visible
+      (the upload screen shows for about 15 seconds)</label>
+    <label class="inline">At most <input name="max_per_run" type="number" min="1" max="200" value="{{ s.max_per_run }}" class="num"> photos per run</label>
+    <button>Save</button>
+  </form>
+  <p class="hint">A scheduled run only starts while Art Mode is on and its screen is dark (nobody around). The TV is never switched on.
+    If the TV is off or in use, it tries again every 15 minutes for 4 hours. Next run: {{ st.next_run or 'none' }}.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card">
+  <h2>TV</h2>
+  <p id="tv">Checking {{ s.tv_ip }}…</p>
+  <form method="post" action="{{ url_for('sync_now') }}">
+    <button {{ 'disabled' if running }}>{{ 'Syncing…' if running else 'Sync now' }}</button>
+    <span class="hint">Sync now runs whenever Art Mode is on screen. Scheduled runs wait until the screen is dark{{ ' or showing art' if s.allow_when_lit }}.</span>
+  </form>
+</section>
+<section class="grid">
+  <div class="card"><h3>Waiting to upload</h3><p class="big">{{ todo if todo is not none else '?' }}</p>{% if todo_err %}<p class="err">{{ todo_err }}</p>{% endif %}</div>
+  <div class="card"><h3>On the TV (sent by this app)</h3><p class="big">{{ sent_count }}</p></div>
+  <div class="card"><h3>Last run</h3>
+    {% if st.last_run %}<p>{{ st.last_run.at }} · <b>{{ st.last_run.result }}</b></p><p class="hint">{{ st.last_run.detail }}</p>{% else %}<p>never</p>{% endif %}
+  </div>
+  <div class="card"><h3>Next run</h3><p>{{ st.next_run or 'manual only' }}</p></div>
+</section>
+<section class="card">
+  <h2>Recently sent</h2>
+  {% if sent %}<table>{% for x in sent %}<tr><td>{{ x.name }}</td><td>{{ x.source }}</td><td>{{ x.at }}</td></tr>{% endfor %}</table>
+  {% else %}<p>Nothing yet.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Log</h2>
+  <pre>{% for l in log %}{{ l }}
+{% endfor %}</pre>
+</section>
+<script>
+const names = {art_dark: "🌙 Art Mode, screen dark: scheduled runs go now", art_showing: "🖼️ Art Mode is showing",
+  in_use: "📺 In use", standby: "💤 Standby (off): runs wait", unreachable: "⚠️ Not reachable", unauthorized: "🔑 Not trusted yet: open TV setup"};
+fetch("{{ url_for('api_tv') }}").then(r => r.json()).then(t => {
+  document.getElementById("tv").textContent = "{{ s.tv_ip }}: " + (names[t.mode] || t.mode) + (t.foreground && t.mode === "in_use" ? " (" + t.foreground + ")" : "") + (t.error ? " — " + t.error : "");
+});
+</script>
+{% endblock %}
