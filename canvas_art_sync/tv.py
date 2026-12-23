@@ -228,7 +228,40 @@ class TV:
 
     # ---- the upload dialog --------------------------------------------------------------
     def open_upload(self):
-        """Open Art Mode's 'Upload from mobile' dialog; -> base URL like http://IP:19637/123456/."""
+        """Open Art Mode's 'Upload from mobile' dialog; -> base URL like http://IP:19637/123456/.
+        On failure the TV's screen is saved (see snapshot) so the reason can be seen later."""
+        try:
+            return self._open_upload()
+        except TVError as e:
+            where = self.snapshot(str(e))
+            raise TVError(f"{e} (what the TV showed is saved in {where})" if where else str(e)) from None
+
+    def snapshot(self, reason, keep=10):
+        """Save a screenshot + the screen's layout to DATA_DIR/debug/<time>/; keeps the newest `keep`.
+        (Art Mode blacks out the art itself in screenshots; menus and dialogs are visible.)"""
+        base = os.path.join(os.environ.get("DATA_DIR", "/data"), "debug")
+        d = os.path.join(base, time.strftime("%Y-%m-%d_%H%M%S"))
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "reason.txt"), "w") as f:
+                f.write(reason + "\n")
+            self.connect()
+            png = self.adb("exec-out", "screencap -p", timeout=30, binary=True)
+            if png:
+                with open(os.path.join(d, "screen.png"), "wb") as f:
+                    f.write(png)
+            root = self.ui()
+            ET.ElementTree(root).write(os.path.join(d, "screen.xml"), encoding="utf-8")
+        except Exception as e:
+            self.log(f"could not save the TV screen: {e}")
+        for old in sorted(os.listdir(base))[:-keep]:
+            for f in os.listdir(os.path.join(base, old)):
+                os.remove(os.path.join(base, old, f))
+            os.rmdir(os.path.join(base, old))
+        self.log(f"saved what the TV showed: debug/{os.path.basename(d)}")
+        return "debug/" + os.path.basename(d)
+
+    def _open_upload(self):
         st = self.state()
         if st["mode"] not in ("art_dark", "art_showing"):
             raise TVError(f"Art Mode is not on screen (state: {st['mode']})")

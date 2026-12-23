@@ -109,7 +109,33 @@ def home():
     st = store.state()
     recent = sorted(([k, v] for k, v in st["sent"].items() if not v.get("skipped")), key=lambda kv: kv[1].get("at", ""), reverse=True)[:12]
     return render_template("home.html", s=s, st=st, sum=summary(s), recent=recent, log=list(sync.LOG)[-60:],
-                           running=sync._running.locked())
+                           running=sync._running.locked(), captures=_captures())
+
+
+def _captures():
+    """Screens saved when a step on the TV failed (newest first)."""
+    base = os.path.join(store.DATA, "debug")
+    out = []
+    for name in sorted(os.listdir(base), reverse=True) if os.path.isdir(base) else []:
+        try:
+            with open(os.path.join(base, name, "reason.txt")) as f:
+                reason = f.read().strip()
+        except OSError:
+            reason = ""
+        out.append({"name": name, "reason": reason, "png": os.path.exists(os.path.join(base, name, "screen.png"))})
+    return out
+
+
+@app.get("/debug/<name>/<file>")
+@guarded
+def debug_file(name, file):
+    if file not in ("screen.png", "screen.xml", "reason.txt") or not re.fullmatch(r"[\w-]+", name):
+        return "", 404
+    p = os.path.join(store.DATA, "debug", name, file)
+    if not os.path.exists(p):
+        return "", 404
+    with open(p, "rb") as f:
+        return Response(f.read(), mimetype={"png": "image/png", "xml": "text/xml", "txt": "text/plain"}[file.rsplit(".", 1)[1]])
 
 
 @app.get("/welcome")

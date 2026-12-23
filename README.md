@@ -21,6 +21,7 @@ on the TV.
   If the TV is off or in use, it retries every 15 minutes for 4 hours. *Sync now* runs whenever
   Art Mode is on screen (the upload screen shows for ~15 s).
 - **Remembers what it sent:** each photo is uploaded once.
+- **Shows what went wrong:** when a step on the TV fails, it saves a screenshot and the screen layout (Home → Technical details). Please attach them to bug reports.
 
 Limits (honest list):
 - Tested on one Hisense CanvasTV (Google TV / Android 12, Art Mode `com.vt.arttv.artmode`

@@ -40,6 +40,13 @@
 {% endif %}
 
 <details class="card"><summary>Technical details</summary>
+{% if captures %}<h3>When something went wrong, the TV showed</h3>
+<div class="thumbs">{% for c in captures %}
+  <figure>{% if c.png %}<a href="{{ url_for('debug_file', name=c.name, file='screen.png') }}" target="_blank"><img src="{{ url_for('debug_file', name=c.name, file='screen.png') }}" alt=""></a>{% endif %}
+  <figcaption class="hint" style="display:block">{{ c.name }}<br>{{ c.reason }} · <a href="{{ url_for('debug_file', name=c.name, file='screen.xml') }}" target="_blank">layout</a></figcaption></figure>
+{% endfor %}</div>
+<p class="hint">Art Mode hides the artwork itself in screenshots; menus and dialogs show. Attach these when you report a problem.</p>
+<h3>Log</h3>{% endif %}
 <pre>{% for l in log %}{{ l }}
 {% endfor %}</pre></details>
 
